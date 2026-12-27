@@ -1,0 +1,12 @@
+{
+  "name": "thiserror",
+  "version": "0.1.0",
+  "crates": {
+    "thiserror": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

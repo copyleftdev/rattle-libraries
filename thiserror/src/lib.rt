@@ -1,0 +1,106 @@
+//! Declare error enums with literal summaries and optional typed details.
+
+/// Access the fixed summary or build an owned message from a declared error.
+pub trait ErrorMessage {
+    /// Borrow the literal label without formatting the payload.
+    fn summary(&self) -> &'static str;
+    /// Include the detail, if any, using its Display implementation.
+    fn message(&self) -> String;
+}
+
+/// Append a message without changing the existing prefix of the buffer.
+#[total]
+pub fn append(out: &mut String, summary: &str, detail: Option<&str>)
+    ensures {
+        out.new ≡ elim detail [
+            | None ↦ out.old ++ summary.now
+            | Some text ↦ ((out.old ++ summary.now) ++ [ 58 , 32 ]) ++ text.now
+        ]
+    }
+{
+    out.push_str(summary);
+    if let Some(text) = detail {
+        out.push_str(": ");
+        out.push_str(text);
+    }
+}
+
+/// Render a literal summary, followed by a colon and space for a present detail.
+#[total]
+pub fn render(summary: &str, detail: Option<&str>) -> String
+    ensures {
+        result ≡ elim detail [
+            | None ↦ summary.now
+            | Some text ↦ (summary.now ++ [ 58 , 32 ]) ++ text.now
+        ]
+    }
+{
+    let mut out = String::new();
+    append(&mut out, summary, detail);
+    out
+}
+
+/// Declare a public error enum with a literal summary and optional typed detail.
+/// The field name in a declaration binds the payload when formatting it.
+#[macro_export]
+macro_rules! error_enum {
+    ($name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum $name { $($variant),+ }
+        $crate::error_enum!(@impl $name { $($variant => $label),+ });
+    };
+    ($name:ident { $($variant:ident $(($field:ident : $ty:ty))? => $label:literal),+ $(,)? }) => {
+        #[derive(Debug, Drop)]
+        pub enum $name { $($variant $(($ty))?),+ }
+        $crate::error_enum!(@impl $name { $($variant $(($field))? => $label),+ });
+    };
+    (@impl $name:ident { $($variant:ident $(($field:ident))? => $label:literal),+ }) => {
+        impl $crate::ErrorMessage for $name {
+            fn summary(&self) -> &'static str {
+                match self {
+                    $(Self::$variant $(($field))? => {
+                        $(let _ = $field;)?
+                        $label
+                    }),+
+                }
+            }
+            fn message(&self) -> String {
+                match self {
+                    $(Self::$variant $(($field))? => $crate::error_enum!(@text $label $(, $field)?)),+
+                }
+            }
+        }
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                match self {
+                    $(Self::$variant $(($field))? => {
+                        f.write_str($label)?;
+                        $(write!(f, ": {}", $field)?;)?
+                        Ok(())
+                    }),+
+                }
+            }
+        }
+        impl std::error::Error for $name {}
+    };
+    (@text $label:literal) => { $crate::render($label, None) };
+    (@text $label:literal, $detail:ident) => {
+        $crate::render($label, Some(format!("{}", $detail).as_str()))
+    };
+}
+
+/// Opt in to a From conversion for one tuple variant. This lets ? wrap
+/// the original value, including an owned error, without converting it to text.
+#[macro_export]
+macro_rules! error_from {
+    ($source:ty => $target:ident :: $variant:ident) => {
+        impl core::convert::From<$source> for $target {
+            fn from(value: $source) -> Self {
+                Self::$variant(value)
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests;

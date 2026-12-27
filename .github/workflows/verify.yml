@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for library in scopeguard anyhow toml_edit; do
+          for library in scopeguard anyhow toml_edit thiserror; do
             (
               cd "$library"
               maraca fmt --check

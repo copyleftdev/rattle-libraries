@@ -1,0 +1,154 @@
+use super::ErrorMessage;
+
+error_enum!(ConfigError {
+    Missing => "missing port",
+    Invalid(port: u16) => "invalid port",
+});
+
+error_enum!(ReadError {
+    Empty => "empty",
+    Gone => "gone"
+});
+
+#[test]
+fn messages() {
+    let e = ConfigError::Invalid(8080);
+    assert_eq!(e.summary(), "invalid port");
+    assert_eq!(e.message(), "invalid port: 8080");
+    assert_eq!(format!("{}", e), "invalid port: 8080");
+    assert_eq!(ReadError::Empty.message(), "empty");
+}
+
+error_enum!(AppError {
+    Read(cause: ReadError) => "read config",
+    Invalid(value: String) => "invalid input",
+});
+
+error_from!(ReadError => AppError::Read);
+
+fn open(input: Result<u16, ReadError>) -> Result<u16, AppError> {
+    let port = input?;
+    Ok(port)
+}
+
+#[test]
+fn question_mark_preserves_nested_value() {
+    let e = open(Err(ReadError::Gone)).unwrap_err();
+    assert_eq!(e.message(), "read config: gone");
+    match e {
+        AppError::Read(inner) => assert_eq!(inner, ReadError::Gone),
+        _ => panic!("unexpected variant"),
+    }
+}
+
+#[test]
+fn owned_value() {
+    let e = AppError::Invalid(String::from("雪"));
+    assert_eq!(e.summary(), "invalid input");
+    assert_eq!(format!("{}", e), "invalid input: 雪");
+    assert_eq!(e.message(), "invalid input: 雪");
+}
+
+error_enum!(Literal {
+    Template => "{user} is 100% missing",
+    Blank => "",
+    Multiline => "東\n西",
+});
+
+#[test]
+fn fixed_variants_support_copy_and_equality() {
+    let first = ReadError::Gone;
+    let second = first;
+    assert_eq!(first, second);
+    assert!(first != ReadError::Empty);
+}
+
+#[test]
+fn unit_in_a_mixed_enum_has_no_separator() {
+    let e = ConfigError::Missing;
+    assert_eq!(e.summary(), "missing port");
+    assert_eq!(e.message(), "missing port");
+    assert_eq!(format!("{}", e), "missing port");
+}
+
+#[test]
+fn braces_and_percent_are_literal() {
+    assert_eq!(format!("{}", Literal::Template), "{user} is 100% missing");
+    assert_eq!(Literal::Template.message(), "{user} is 100% missing");
+}
+
+#[test]
+fn preserves_empty_and_multiline_labels() {
+    assert_eq!(format!("{}", Literal::Blank), "");
+    assert_eq!(Literal::Multiline.summary(), "東\n西");
+    assert_eq!(Literal::Multiline.message(), "東\n西");
+}
+
+#[test]
+fn empty_detail_differs_from_no_detail() {
+    assert_eq!(super::render("read", None), "read");
+    assert_eq!(super::render("read", Some("")), "read: ");
+    assert_eq!(AppError::Invalid(String::new()).message(), "invalid input: ");
+}
+
+#[test]
+fn appending_preserves_a_nonempty_prefix() {
+    let mut out = String::from("log ▶ ");
+    super::append(&mut out, "出力", Some("値"));
+    super::append(&mut out, "\n", None);
+    assert_eq!(out.as_str(), "log ▶ 出力: 値\n");
+}
+
+#[test]
+fn payload_remains_available_after_formatting() {
+    let e = AppError::Invalid(String::from("kept"));
+    let displayed = e.message();
+    match e {
+        AppError::Invalid(text) => assert_eq!(text.as_str(), "kept"),
+        _ => panic!("missing payload"),
+    }
+    assert_eq!(displayed.as_str(), "invalid input: kept");
+}
+
+#[test]
+fn question_mark_passes_success_unchanged() {
+    assert_eq!(open(Ok(0)).unwrap(), 0);
+    assert_eq!(open(Ok(65535)).unwrap(), 65535);
+}
+
+#[test]
+fn explicit_conversion_selects_the_right_variant() {
+    let app = AppError::from(ReadError::Empty);
+    assert_eq!(format!("{}", app), "read config: empty");
+    assert_eq!(app.summary(), "read config");
+}
+
+fn as_text<E: std::error::Error>(e: &E) -> String {
+    format!("{}", e)
+}
+
+#[test]
+fn standard_error_bound_and_nested_display() {
+    assert_eq!(as_text(&ReadError::Gone), "gone");
+    let nested = AppError::Read(ReadError::Gone);
+    assert_eq!(as_text(&nested), nested.message());
+}
+
+#[test]
+fn borrowed_label_outlives_its_error() {
+    let label = {
+        let e = AppError::Invalid(String::from("private detail"));
+        e.summary()
+    };
+    assert_eq!(label, "invalid input");
+}
+
+error_enum!(Collision {
+    Example(f: u8) => "literal {}",
+});
+
+#[test]
+fn detail_binding_does_not_shadow_the_formatter() {
+    let e = Collision::Example(9);
+    assert_eq!(format!("{}", e), "literal {}: 9");
+}

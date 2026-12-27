@@ -1,0 +1,15 @@
+[seed]
+name = "thiserror"
+version = "0.1.0"
+edition = "2026"
+kind = "lib"
+description = "Declare typed Rattle errors with error_enum! and generate Display and Error implementations. Keep structured details for matching and render readable messages."
+license = "MIT"
+repository = "https://github.com/copyleftdev/rattle-libraries"
+keywords = ["error", "macro", "enum", "display", "diagnostics"]
+
+[toolchain]
+rattle = "0.1.0"
+require_proved = true
+
+[dependencies]

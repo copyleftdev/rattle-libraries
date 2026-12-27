@@ -1,0 +1,47 @@
+use core::hint::black_box;
+use std::time::Instant;
+
+// One warm-up batch, then nine timed batches. Report the median in ns/op.
+#[unconfined]
+fn measure<F: Fn() + Unconditional + Drop>(name: &str, op: F) {
+    for _ in 0..20_000u32 {
+        op();
+    }
+    let mut samples = [0u128; 9];
+    for i in 0..9usize {
+        let start = Instant::now();
+        for _ in 0..200_000u32 {
+            op();
+        }
+        samples[i] = start.elapsed().as_nanos();
+    }
+    samples.sort_unstable();
+    let ps = samples[4] * 1_000 / 200_000;
+    println!("BENCH {} {}.{}{}{}", name, ps / 1000, ps / 100 % 10, ps / 10 % 10, ps % 10);
+}
+
+use thiserror::{error_enum, ErrorMessage};
+
+error_enum!(PortError {
+    Missing => "missing port",
+    Invalid(port: u32) => "invalid port",
+});
+
+#[unconfined]
+fn main() {
+    let error = PortError::Invalid(70000);
+    measure("summary", || {
+        let label = black_box(&error).summary();
+        assert_eq!(black_box(label.len()), 12);
+    });
+    measure("message", || {
+        let message = black_box(&error).message();
+        assert_eq!(black_box(message.len()), 19);
+    });
+    measure("append", || {
+        let mut out = String::with_capacity(32);
+        out.push_str("log ");
+        thiserror::append(&mut out, "invalid port", Some(black_box("70000")));
+        assert_eq!(black_box(out.len()), 23);
+    });
+}

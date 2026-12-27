@@ -2,6 +2,11 @@
 
 Dates are in UTC. Each library can be released independently.
 
+## [thiserror 0.1.0](https://github.com/copyleftdev/rattle-libraries/tree/thiserror-v0.1.0/thiserror) · 2026-12-27
+
+- Declare errors with `error_enum!` and choose a conversion for `?` with `error_from!`. Match the typed payload after adding application context with `anyhow`.
+- Added contracts for `render` and `append`, 15 tests and examples for nested errors and conflicting conversions.
+
 ## [toml_edit 0.1.0](https://github.com/copyleftdev/rattle-libraries/tree/toml_edit-v0.1.0/toml_edit) · 2026-12-27
 
 - Preview and render a change to a dependency version literal. The four public contracts cover byte preservation, the old version, its location and selected error conditions.
