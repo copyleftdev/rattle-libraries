@@ -1,0 +1,48 @@
+use scopeguard::{cancel, on_exit, run_now};
+use core::hint::black_box;
+use std::time::Instant;
+
+// One warm-up batch, then nine timed batches. Report the median in ns/op.
+#[unconfined]
+fn measure<F: Fn() + Unconditional + Drop>(name: &str, op: F) {
+    for _ in 0..20_000u32 {
+        op();
+    }
+    let mut samples = [0u128; 9];
+    for i in 0..9usize {
+        let start = Instant::now();
+        for _ in 0..200_000u32 {
+            op();
+        }
+        samples[i] = start.elapsed().as_nanos();
+    }
+    samples.sort_unstable();
+    let ps = samples[4] * 1_000 / 200_000;
+    println!("BENCH {} {}.{}{}{}", name, ps / 1000, ps / 100 % 10, ps / 10 % 10, ps % 10);
+}
+
+#[unconfined]
+fn main() {
+    measure("on_exit", || {
+        let mut called = false;
+        {
+            let _guard = black_box(on_exit(|| called = true));
+        }
+        assert!(black_box(called));
+    });
+    measure("cancel", || {
+        let mut called = false;
+        let guard = black_box(on_exit(|| called = true));
+        assert!(black_box(cancel(guard)));
+        assert!(!black_box(called));
+    });
+    measure("run_now", || {
+        let mut count = 0u32;
+        {
+            let mut guard = black_box(on_exit(|| count = count.saturating_add(1)));
+            assert!(black_box(run_now(&mut guard)));
+            assert!(!black_box(run_now(&mut guard)));
+        }
+        assert_eq!(black_box(count), 1);
+    });
+}

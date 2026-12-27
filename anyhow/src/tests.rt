@@ -1,0 +1,159 @@
+use super::{
+    context, contexts, ensure, error, from_option, into_parts, msg, pop_context, root_cause,
+    with_context, wrap,
+};
+
+#[test]
+fn empty_report_preserves_the_cause() {
+    let e = error(404u16);
+    assert_eq!(*root_cause(&e), 404);
+    assert!(contexts(&e).is_empty());
+    assert_eq!(format!("{}", e), "404");
+}
+
+#[test]
+fn message_owns_its_bytes() {
+    let report = {
+        let text = String::from("file missing");
+        msg(text.as_str())
+    };
+    assert_eq!(root_cause(&report).as_str(), "file missing");
+}
+
+#[test]
+fn context_preserves_owned_success() {
+    let raw: Result<String, u32> = Ok(String::from("ready"));
+    let result = wrap(context(raw, "read"), "launch");
+    assert_eq!(result.unwrap().as_str(), "ready");
+}
+
+#[test]
+fn outer_context_is_displayed_first() {
+    let raw: Result<(), u16> = Err(17);
+    let report = wrap(context(raw, "read config"), "startup").unwrap_err();
+    assert_eq!(format!("{}", report), "startup: read config: 17");
+    assert_eq!(*root_cause(&report), 17);
+}
+
+#[test]
+fn messages_are_stored_in_insertion_order() {
+    let raw: Result<u8, u8> = Err(3);
+    let e = wrap(wrap(context(raw, "inner"), "middle"), "outer").unwrap_err();
+    let frames = contexts(&e);
+    assert_eq!(frames.len(), 3);
+    assert_eq!(frames[0].as_str(), "inner");
+    assert_eq!(frames[1].as_str(), "middle");
+    assert_eq!(frames[2].as_str(), "outer");
+}
+
+#[test]
+fn repeated_and_empty_contexts_survive() {
+    let raw: Result<(), u8> = Err(1);
+    let e = wrap(wrap(context(raw, "retry"), ""), "retry").unwrap_err();
+    let (cause, messages) = into_parts(e);
+    assert_eq!(cause, 1);
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[1].as_str(), "");
+    assert_eq!(messages[2].as_str(), "retry");
+}
+
+#[test]
+fn recover_a_structured_cause_without_display() {
+    let raw: Result<(), (u16, u8)> = Err((503, 4));
+    let report = context(raw, "connect").unwrap_err();
+    let (cause, frames) = into_parts(report);
+    assert_eq!(cause.0, 503);
+    assert_eq!(cause.1, 4);
+    assert_eq!(frames.len(), 1);
+}
+
+#[test]
+fn ok_does_not_build_lazy_context() {
+    let mut calls = 0u8;
+    let input: Result<u8, u8> = Ok(42);
+    let result = with_context(input, || {
+        calls = calls.saturating_add(1);
+        String::from("unexpected")
+    });
+    assert_eq!(result.unwrap(), 42);
+    assert_eq!(calls, 0);
+}
+
+#[test]
+fn failure_builds_lazy_context_once() {
+    let mut calls = 0u8;
+    let input: Result<(), u16> = Err(403);
+    let result = with_context(input, || {
+        calls = calls.saturating_add(1);
+        format!("attempt {}", calls)
+    });
+    assert_eq!(calls, 1);
+    let report = result.unwrap_err();
+    assert_eq!(*root_cause(&report), 403);
+    assert_eq!(contexts(&report)[0].as_str(), "attempt 1");
+}
+
+#[test]
+fn present_option_keeps_zero() {
+    assert_eq!(from_option(Some(0u32), "missing").unwrap(), 0);
+}
+
+#[test]
+fn missing_option_becomes_a_message() {
+    let missing: Option<u16> = None;
+    let report = from_option(missing, "missing port").unwrap_err();
+    assert_eq!(format!("{}", report), "missing port");
+}
+
+fn require_port(input: Option<u16>) -> super::Result<u16> {
+    let port = from_option(input, "missing port")?;
+    ensure(port > 0, "port is zero")?;
+    Ok(port)
+}
+
+#[test]
+fn ensure_passes_valid_input() {
+    assert_eq!(require_port(Some(443)).unwrap(), 443);
+}
+
+#[test]
+fn question_mark_preserves_each_failure() {
+    let first = wrap(require_port(None), "configure").unwrap_err();
+    let second = wrap(require_port(Some(0)), "configure").unwrap_err();
+    assert_eq!(format!("{}", first), "configure: missing port");
+    assert_eq!(format!("{}", second), "configure: port is zero");
+}
+
+#[test]
+fn unicode_and_runtime_messages_are_owned() {
+    let report = {
+        let frame = format!("读取 {}", 8u32);
+        let raw: Result<(), u8> = Err(9);
+        context(raw, frame.as_str()).unwrap_err()
+    };
+    assert_eq!(format!("{}", report), "读取 8: 9");
+}
+
+#[test]
+fn pop_moves_the_outermost_message_and_preserves_the_typed_cause() {
+    let raw: Result<(), u16> = Err(503);
+    let mut report = wrap(context(raw, "connect"), "start server").unwrap_err();
+    let heading = pop_context(&mut report).unwrap();
+    assert_eq!(format!("{}", report), "connect: 503");
+    assert_eq!(pop_context(&mut report).unwrap().as_str(), "connect");
+    assert!(pop_context(&mut report).is_none());
+    assert_eq!(*root_cause(&report), 503);
+    assert!(contexts(&report).is_empty());
+    assert_eq!(heading.as_str(), "start server");
+}
+
+#[test]
+fn pop_distinguishes_an_empty_message_from_a_missing_one() {
+    let mut report = msg("file missing");
+    assert!(pop_context(&mut report).is_none());
+    let input: super::Result<()> = Err(report);
+    let mut wrapped = wrap(input, "").unwrap_err();
+    assert_eq!(pop_context(&mut wrapped).unwrap().as_str(), "");
+    assert!(pop_context(&mut wrapped).is_none());
+    assert_eq!(format!("{}", wrapped), "file missing");
+}

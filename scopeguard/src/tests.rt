@@ -1,0 +1,133 @@
+use super::{cancel, disarm, is_armed, on_exit, run_now};
+
+#[test]
+fn normal_exit_runs_once() {
+    let mut n = 0u32;
+    {
+        let _guard = on_exit(|| n = n.saturating_add(1));
+    }
+    assert_eq!(n, 1);
+}
+
+fn early(n: &mut u32, stop: bool) -> u32 {
+    let _guard = on_exit(|| *n = (*n).saturating_add(1));
+    if stop {
+        return 7;
+    }
+    11
+}
+
+#[test]
+fn explicit_early_return_runs_once() {
+    let mut n = 0u32;
+    assert_eq!(early(&mut n, true), 7);
+    assert_eq!(n, 1);
+}
+
+fn propagate(n: &mut u32, result: Result<u32, u32>) -> Result<u32, u32> {
+    let _guard = on_exit(|| *n = (*n).saturating_add(1));
+    let value = result?;
+    Ok(value)
+}
+
+#[test]
+fn question_mark_runs_once_and_preserves_error() {
+    let mut n = 0u32;
+    assert_eq!(propagate(&mut n, Err(9)), Err(9));
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn cancelled_guard_does_nothing() {
+    let mut n = 0u32;
+    let guard = on_exit(|| n = n.saturating_add(1));
+    assert!(cancel(guard));
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn disarm_twice_returns_only_one_action() {
+    let mut n = 0u32;
+    {
+        let mut guard = on_exit(|| n = n.saturating_add(1));
+        let first = disarm(&mut guard);
+        assert!(disarm(&mut guard).is_none());
+        if let Some(action) = first {
+            action();
+        }
+    }
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn moving_transfers_the_guard() {
+    let mut n = 0u32;
+    {
+        let guard = on_exit(|| n = n.saturating_add(1));
+        let _new_owner = guard;
+    }
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn eager_run_leaves_guard_empty() {
+    let mut count = 0u32;
+    {
+        let mut guard = on_exit(|| count = count.saturating_add(1));
+        assert!(is_armed(&guard));
+        assert!(run_now(&mut guard));
+        assert!(!is_armed(&guard));
+        assert!(!run_now(&mut guard));
+    }
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn cancel_after_disarm_reports_empty() {
+    let mut count = 0u32;
+    let mut guard = on_exit(|| count = count.saturating_add(1));
+    let action = disarm(&mut guard);
+    assert!(!cancel(guard));
+    drop(action);
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn success_propagates_the_value() {
+    let mut count = 0u32;
+    assert_eq!(propagate(&mut count, Ok(17)), Ok(17));
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn fallthrough_preserves_the_result() {
+    let mut count = 0u32;
+    assert_eq!(early(&mut count, false), 11);
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn running_then_cancelling_never_invokes_the_callback_twice() {
+    let mut count = 0u32;
+    let mut guard = on_exit(|| count = count.saturating_add(1));
+    assert!(run_now(&mut guard));
+    assert!(!cancel(guard));
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn cancelling_a_guard_still_drops_its_captured_resources() {
+    let mut released = false;
+    let mut invoked = false;
+    {
+        let resource = on_exit(|| released = true);
+        let flag = &mut invoked;
+        let guard = on_exit(move || {
+            *flag = true;
+            drop(resource);
+        });
+        assert!(cancel(guard));
+    }
+    assert!(released);
+    assert!(!invoked);
+}

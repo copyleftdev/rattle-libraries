@@ -1,0 +1,172 @@
+//! Typed error context. Preserve the cause and add one message per boundary.
+
+use std::fmt;
+
+ghost { from native.List use get_elem? };
+
+/// The original cause and its context, from innermost to outermost.
+#[derive(Debug, Drop)]
+pub struct Error<E = String> {
+    cause: E,
+    frames: Vec<String>,
+}
+
+/// Application results use an owned message unless a cause type is specified.
+pub type Result<T, E = String> = core::result::Result<T, Error<E>>;
+
+/// Start a report without converting the cause to text.
+#[total]
+pub fn error<E>(cause: E) -> Error<E>
+    ensures { result ≡ record { cause = cause; frames = [] } }
+{
+    Error {
+        cause,
+        frames: Vec::new(),
+    }
+}
+
+/// Create a standalone, owned error message.
+#[total]
+pub fn msg(message: &str) -> Error<String>
+    ensures { result ≡ record { cause = message.now; frames = [] } }
+{
+    error(String::from(message))
+}
+
+/// Return an error when a precondition of the application is false.
+#[total]
+pub fn ensure(condition: bool, message: &str) -> Result<()>
+    ensures { result ≡ cond condition (Ok tt) (Err (record { cause = message.now; frames = [] })) }
+{
+    if condition { Ok(()) } else { Err(msg(message)) }
+}
+
+/// Convert a missing value into a message. Preserve a present value.
+#[total]
+pub fn from_option<T>(input: Option<T>, message: &str) -> Result<T>
+    ensures { result ≡ elim input [ Some value ↦ Ok value | None ↦ Err (record { cause = message.now; frames = [] }) ] }
+{
+    match input {
+        Some(value) => Ok(value),
+        None => Err(msg(message)),
+    }
+}
+
+/// Attach the first context to a raw result. Success passes through unchanged.
+#[total]
+pub fn context<T, E>(input: core::result::Result<T, E>, message: &str) -> Result<T, E>
+    ensures { result ≡ elim input [ Ok value ↦ Ok value | Err cause ↦ Err (record { cause = cause; frames = [ message.now ] }) ] }
+{
+    match input {
+        Ok(value) => Ok(value),
+        Err(cause) => {
+            let mut frames = Vec::new();
+            frames.push(String::from(message));
+            Err(Error { cause, frames })
+        }
+    }
+}
+
+/// Build the first message only on failure. A successful call drops the unused closure.
+pub fn with_context<T, E, F: FnOnce() -> String + Unconditional + Drop>(
+    input: core::result::Result<T, E>,
+    make: F,
+) -> Result<T, E>
+    ensures {
+        elim input [
+            | Ok value ↦ (result ≡ Ok value) × F-Drop.dropped make
+            | Err cause ↦ (message : List ℕ) ×
+                (result ≡ Err (record { cause = cause; frames = [ message ] })) ×
+                F-FnOnce.post make tt message
+        ]
+    }
+    total_if {
+        elim input [
+            | Ok _ ↦ F-Drop.drop-total_if this-call make
+            | Err _ ↦ F-FnOnce.call_once-total_if this-call make tt
+        ]
+    }
+    panics_only_if {
+        elim input [
+            | Ok _ ↦ F-Drop.drop-allows this-call make panic
+            | Err _ ↦ F-FnOnce.call_once-allows this-call make tt panic
+        ]
+    }
+{
+    match input {
+        Ok(value) => Ok(value),
+        Err(cause) => {
+            let mut frames = Vec::new();
+            frames.push(make());
+            Err(Error { cause, frames })
+        }
+    }
+}
+
+/// Append outer context without nesting reports or changing the root cause.
+#[total]
+pub fn wrap<T, E>(input: Result<T, E>, message: &str) -> Result<T, E>
+    ensures {
+        result ≡ elim input [
+            | Ok value ↦ Ok value
+            | Err e ↦ Err (record { cause = e.cause; frames = e.frames ++ [ message.now ] })
+        ]
+    }
+{
+    match input {
+        Ok(value) => Ok(value),
+        Err(mut e) => {
+            e.frames.push(String::from(message));
+            Err(e)
+        }
+    }
+}
+
+/// Borrow the original typed error.
+#[total]
+pub fn root_cause<E>(report: &Error<E>) -> &E
+    ensures { result.now ≡ report.now.cause }
+{
+    &report.cause
+}
+
+/// Borrow the messages in insertion order, nearest the cause first.
+#[total]
+pub fn contexts<E>(report: &Error<E>) -> &[String]
+    ensures { result.now ≡ report.now.frames }
+{
+    report.frames.as_slice()
+}
+
+/// Move out the outermost message, preserving the cause and all inner messages.
+#[total]
+pub fn pop_context<E>(report: &mut Error<E>) -> Option<String>
+    ensures { result ≡ get_elem? report.old.frames (length report.old.frames - 1) }
+    ensures { report.new.frames ≡ take (length report.old.frames - 1) report.old.frames }
+    ensures { report.new.cause ≡ report.old.cause }
+    ensures { result ≡ None → length report.old.frames ≡ 0 }
+{
+    report.frames.pop()
+}
+
+/// Take ownership of the original cause and every message.
+#[total]
+pub fn into_parts<E>(report: Error<E>) -> (E, Vec<String>)
+    ensures { result ≡ (report.cause, report.frames) }
+{
+    let Error { cause, frames } = report;
+    (cause, frames)
+}
+
+/// Show the most recent context first, followed by the cause.
+impl<E: fmt::Display> fmt::Display for Error<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for frame in self.frames.iter().rev() {
+            write!(f, "{}: ", frame)?;
+        }
+        write!(f, "{}", self.cause)
+    }
+}
+
+#[cfg(test)]
+mod tests;

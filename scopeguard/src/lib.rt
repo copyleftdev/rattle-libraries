@@ -1,0 +1,77 @@
+//! Defer cleanup to scope exit, including early returns and errors propagated with `?`.
+//! Keep the guard in a named binding for as long as cleanup should stay pending.
+//! No cleanup is promised for process exit, abort, panic, or a forgotten guard.
+
+/// Owns one pending cleanup callback, or none after disarming.
+#[must_use]
+pub struct OnExit<F: FnOnce() + Unconditional + Drop> {
+    action: Option<F>,
+}
+
+/// Arm a guard. The closure can own resources or borrow local state.
+#[total]
+pub fn on_exit<F: FnOnce() + Unconditional + Drop>(action: F) -> OnExit<F>
+    ensures { result.action ≡ Some action }
+{
+    OnExit {
+        action: Some(action),
+    }
+}
+
+/// Has this guard retained its callback?
+#[total]
+pub fn is_armed<F: FnOnce() + Unconditional + Drop>(guard: &OnExit<F>) -> bool
+    ensures { result ≡ elim guard.now.action [ Some _ ↦ true | None ↦ false ] }
+{
+    guard.action.is_some()
+}
+
+/// Return the pending callback and leave the guard empty.
+#[total]
+pub fn disarm<F: FnOnce() + Unconditional + Drop>(guard: &mut OnExit<F>) -> Option<F>
+    ensures { result ≡ guard.old.action }
+    ensures { guard.new.action ≡ None }
+{
+    guard.action.take()
+}
+
+/// Take and invoke the pending callback. Further calls return false.
+pub fn run_now<F: FnOnce() + Unconditional + Drop>(guard: &mut OnExit<F>) -> bool
+    ensures { result ≡ elim guard.old.action [ Some _ ↦ true | None ↦ false ] }
+    ensures { guard.new.action ≡ None }
+    ensures { (f : F) → guard.old.action ≡ Some f → F-FnOnce.post f tt tt }
+    total_if { (f : F) → guard.old.action ≡ Some f → F-FnOnce.call_once-total_if this-call f tt }
+    panics_only_if { (f : F) × (guard.old.action ≡ Some f) × F-FnOnce.call_once-allows this-call f tt panic }
+{
+    if let Some(action) = guard.action.take() {
+        action();
+        true
+    } else {
+        false
+    }
+}
+
+/// Consume the guard. Return true if a pending action was discarded.
+pub fn cancel<F: FnOnce() + Unconditional + Drop>(mut guard: OnExit<F>) -> bool
+    ensures { result ≡ elim guard.action [ Some _ ↦ true | None ↦ false ] }
+    ensures { (f : F) → guard.action ≡ Some f → F-Drop.dropped f }
+    total_if { (f : F) → guard.action ≡ Some f → F-Drop.drop-total_if this-call f }
+    panics_only_if { (f : F) × (guard.action ≡ Some f) × F-Drop.drop-allows this-call f panic }
+{
+    guard.action.take().is_some()
+}
+
+impl<F: FnOnce() + Unconditional + Drop> Drop for OnExit<F> {
+    // On a normal return, an armed guard establishes the callback's postcondition.
+    ghost dropped = { λ it. (f : F) → it.action ≡ Some f → F-FnOnce.post f tt tt };
+
+    fn drop(&mut self)
+        total_if { (f : F) → self.action ≡ Some f → F-FnOnce.call_once-total_if this-call f tt }
+        panics_only_if { (f : F) × (self.action ≡ Some f) × F-FnOnce.call_once-allows this-call f tt panic }
+    {
+        let _ = run_now(self);
+    }
+}
+
+#[cfg(test)]
+mod tests;
