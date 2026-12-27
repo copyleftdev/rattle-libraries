@@ -1,0 +1,49 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  libraries:
+    name: Proofs, tests and examples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Maraca 0.1.14 and Rattle 0.1.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/apenugon/maraca/releases/download/v0.1.14/maraca-x86_64-linux \
+            --output maraca
+          echo '6b3b3556a7ad79577b2fdb8163af8788da72be341d73d660512ce0603ef48c82  maraca' | sha256sum --check
+          chmod +x maraca
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          ./maraca toolchain install 0.1.0
+      - name: Verify both libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          for library in scopeguard anyhow; do
+            (
+              cd "$library"
+              maraca fmt --check
+              maraca verify --frozen
+              maraca audit --level full_spec --mutate --locked
+            )
+          done
+      - name: Run the three README examples against the checkout
+        run: python3 scripts/check_examples.py

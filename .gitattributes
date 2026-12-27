@@ -1,0 +1,7 @@
+* text=auto
+*.rt text eol=lf
+*.antt text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
