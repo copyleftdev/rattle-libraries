@@ -1,0 +1,15 @@
+[seed]
+name = "toml_edit"
+version = "0.1.0"
+edition = "2026"
+kind = "lib"
+description = "Edit one quoted dependency version in a Maraca TOML manifest. Preview the change and preserve the exact surrounding bytes, comments, spacing and line endings."
+license = "MIT"
+repository = "https://github.com/copyleftdev/rattle-libraries"
+keywords = ["toml", "manifest", "dependencies", "editing", "maraca"]
+
+[toolchain]
+rattle = "0.1.0"
+require_proved = true
+
+[dependencies]

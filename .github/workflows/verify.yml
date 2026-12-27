@@ -33,11 +33,11 @@ jobs:
           chmod +x maraca
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           ./maraca toolchain install 0.1.0
-      - name: Verify both libraries
+      - name: Verify all libraries
         shell: bash
         run: |
           set -euo pipefail
-          for library in scopeguard anyhow; do
+          for library in scopeguard anyhow toml_edit; do
             (
               cd "$library"
               maraca fmt --check
@@ -45,5 +45,7 @@ jobs:
               maraca audit --level full_spec --mutate --locked
             )
           done
-      - name: Run the three README examples against the checkout
+      - name: Run the README examples against the checkout
         run: python3 scripts/check_examples.py
+      - name: Compare dependency edits to expected bytes and parsed TOML
+        run: python3 scripts/test_toml_edit.py

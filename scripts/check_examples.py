@@ -9,7 +9,7 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARIES = ("scopeguard", "anyhow")
+LIBRARIES = ("scopeguard", "anyhow", "toml_edit")
 
 
 def check_examples(readme, libraries):
@@ -49,4 +49,4 @@ def check_examples(readme, libraries):
 if __name__ == "__main__":
     for lib in LIBRARIES:
         check_examples(ROOT / lib / "README.md", [lib])
-    check_examples(ROOT / "README.md", LIBRARIES)
+    check_examples(ROOT / "README.md", ("scopeguard", "anyhow"))

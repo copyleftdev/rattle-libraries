@@ -1,0 +1,42 @@
+use core::hint::black_box;
+use std::time::Instant;
+use toml_edit::{edit_dependency, render, EditError};
+
+// Measure the median duration of nine full batches, in thousandths of a ns/op.
+#[unconfined]
+fn measure<F: Fn() + Unconditional + Drop>(name: &str, op: F) {
+    for _ in 0..2_000u32 {
+        op();
+    }
+    let mut samples = [0u128; 9];
+    for i in 0..9usize {
+        let start = Instant::now();
+        for _ in 0..10_000u32 {
+            op();
+        }
+        samples[i] = start.elapsed().as_nanos();
+    }
+    samples.sort_unstable();
+    let ps = samples[4] * 1_000 / 10_000;
+    println!("BENCH {} {}.{}{}{}", name, ps / 1000, ps / 100 % 10, ps / 10 % 10, ps % 10);
+}
+
+#[unconfined]
+fn main() {
+    let text =
+        "[seed]\nname='demo'\nversion='0.1.0'\n\n[dependencies]\nanyhow='0.1.2'\nscopeguard = \"0.1.1\" # cleanup\n";
+    let plan = edit_dependency(text, "scopeguard", "0.1.2").unwrap();
+    let duplicate = "[dependencies]\na='0.1.0'\nb='0.2.0'\na='0.1.1'\n";
+    measure("edit_dependency", || {
+        let preview = edit_dependency(black_box(text), "scopeguard", "0.1.2").unwrap();
+        let _ = black_box(preview);
+    });
+    measure("render", || {
+        let result = render(black_box(&plan));
+        assert_eq!(black_box(result.len()), text.len());
+    });
+    measure("edit_dependency", || {
+        let failure = edit_dependency(black_box(duplicate), "a", "1.0.0").unwrap_err();
+        assert_eq!(black_box(failure.kind), EditError::Duplicate);
+    });
+}

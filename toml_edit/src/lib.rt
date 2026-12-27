@@ -1,0 +1,133 @@
+//! Byte-preserving edits to quoted dependency versions in Maraca manifests.
+ghost { from Rattle.toml_edit.types use EditError as Kind };
+
+/// Reasons for refusing an edit. Unsupported syntax never triggers a rewrite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditError {
+    InvalidName,
+    InvalidVersion,
+    Missing,
+    Duplicate,
+    Unsupported,
+}
+
+/// A failed request identifies the requested key without logging the whole manifest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Failure<'n> {
+    pub dependency: &'n str,
+    pub kind: EditError,
+}
+
+/// A borrowed preview of one replacement. The input stays immutable.
+#[derive(Debug, Clone, Copy)]
+pub struct Edit<'a> {
+    before: &'a str,
+    old: &'a str,
+    after: &'a str,
+    new: &'a str,
+}
+
+mod scan;
+
+use scan::locate;
+
+/// Locate exactly one bare key in [dependencies] and preview a new exact version.
+/// For a valid manifest in the supported subset, only its quoted contents change.
+#[total]
+pub fn edit_dependency<'a, 'n>(
+    source: &'a str,
+    name: &'n str,
+    version: &'a str,
+) -> Result<Edit<'a>, Failure<'n>>
+    ensures {
+        elim result [
+            | Ok e ↦ (e.before.now ++ (e.old.now ++ e.after.now) ≡ source.now) × (e.new.now ≡ version.now) × (0 < length e.old.now)
+            | Err problem ↦ problem.dependency.now ≡ name.now
+        ]
+    }
+    ensures { length name.now ≡ 0 → result ≡ Err (record { dependency = name; kind = Kind.InvalidName }) }
+    ensures { 0 < length name.now → length version.now ≡ 0 → result ≡ Err (record { dependency = name; kind = Kind.InvalidVersion }) }
+    ensures { 0 < length name.now → 0 < length version.now → length source.now ≡ 0 → result ≡ Err (record { dependency = name; kind = Kind.Missing }) }
+{
+    if name.len() == 0 {
+        return Err(Failure {
+            dependency: name,
+            kind: EditError::InvalidName,
+        });
+    }
+    if version.len() == 0 {
+        return Err(Failure {
+            dependency: name,
+            kind: EditError::InvalidVersion,
+        });
+    }
+    if source.len() == 0 {
+        return Err(Failure {
+            dependency: name,
+            kind: EditError::Missing,
+        });
+    }
+    let (start, width) = match locate(source, name, version) {
+        Ok(span) => span,
+        Err(kind) => return Err(Failure {
+            dependency: name,
+            kind,
+        }),
+    };
+    if !source.is_char_boundary(start) {
+        return Err(Failure {
+            dependency: name,
+            kind: EditError::Unsupported,
+        });
+    }
+    let (before, tail) = source.split_at(start);
+    if !tail.is_char_boundary(width) {
+        return Err(Failure {
+            dependency: name,
+            kind: EditError::Unsupported,
+        });
+    }
+    let (old, after) = tail.split_at(width);
+    if old.is_empty() {
+        return Err(Failure {
+            dependency: name,
+            kind: EditError::Unsupported,
+        });
+    }
+    Ok(Edit {
+        before,
+        old,
+        after,
+        new: version,
+    })
+}
+
+/// Zero-based byte offset of the first version digit, after the opening quote.
+#[total]
+pub fn start(edit: &Edit<'_>) -> usize
+    ensures { result ≡ length edit.now.before.now }
+{
+    edit.before.len()
+}
+
+/// Borrow the old version without its surrounding quotes.
+#[total]
+pub fn previous<'a>(edit: &Edit<'a>) -> &'a str
+    ensures { result.now ≡ edit.now.old.now }
+{
+    edit.old
+}
+
+/// Build the updated manifest, copying both sides of the selected value exactly.
+#[total]
+pub fn render(edit: &Edit<'_>) -> String
+    ensures { result ≡ (edit.now.before.now ++ edit.now.new.now) ++ edit.now.after.now }
+{
+    let mut text = String::from(edit.before);
+    text.push_str(edit.new);
+    text.push_str(edit.after);
+    text
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,12 @@
 # Changelog
 
-Both libraries use the same release tag. Dates are in UTC.
+Dates are in UTC. Each library can be released independently.
+
+## [toml_edit 0.1.0](https://github.com/copyleftdev/rattle-libraries/tree/toml_edit-v0.1.0/toml_edit) · 2026-12-27
+
+- Preview and render an exact dependency version update. The four public contracts cover byte preservation, the old version, its location and selected error conditions.
+- Added 15 unit tests and a comparison against 864 generated TOML manifests.
+- The scopeguard and anyhow packages remain at 0.1.2.
 
 ## [0.1.2](https://github.com/copyleftdev/rattle-libraries/compare/v0.1.1...v0.1.2) · 2026-12-27
 

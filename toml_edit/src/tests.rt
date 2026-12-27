@@ -1,0 +1,173 @@
+use super::{edit_dependency, previous, render, start, EditError};
+
+fn rejected(text: &str, key: &str, next: &str, expected: EditError) {
+    let problem = edit_dependency(text, key, next).unwrap_err();
+    assert_eq!(problem.kind, expected);
+    assert_eq!(problem.dependency, key);
+}
+
+#[test]
+fn preserves_indentation_and_trailing_comments() {
+    let text = "# keep\n[dependencies]\n  scopeguard   =   \"0.1.1\"  # cleanup\n";
+    let plan = edit_dependency(text, "scopeguard", "0.1.2").unwrap();
+    assert_eq!(previous(&plan), "0.1.1");
+    assert_eq!(render(&plan), "# keep\n[dependencies]\n  scopeguard   =   \"0.1.2\"  # cleanup\n");
+}
+
+#[test]
+fn unicode_byte_offset_and_crlf() {
+    let text = "# 雪\r\n[ dependencies ] # comment\r\n\tlib\t=\t'1.0.0'\t# ✓\r\n";
+    let plan = edit_dependency(text, "lib", "10.2.33-beta.2+linux.001").unwrap();
+    assert_eq!(start(&plan), "# 雪\r\n[ dependencies ] # comment\r\n\tlib\t=\t'".len());
+    assert_eq!(render(&plan), "# 雪\r\n[ dependencies ] # comment\r\n\tlib\t=\t'10.2.33-beta.2+linux.001'\t# ✓\r\n");
+}
+
+#[test]
+fn only_the_exact_key_in_the_right_table() {
+    let text =
+        "[seed]\nlib='1.2.3'\n[dependencies]\nlib_x='1.2.3'\nlib='1.2.3'\n[dev]\nlib='1.2.3'";
+    let plan = edit_dependency(text, "lib", "2.0.0").unwrap();
+    assert_eq!(render(&plan), "[seed]\nlib='1.2.3'\n[dependencies]\nlib_x='1.2.3'\nlib='2.0.0'\n[dev]\nlib='1.2.3'");
+}
+
+#[test]
+fn hashes_in_strings_and_keys_in_comments_are_data() {
+    let text =
+        "[seed]\nname=\"snow # 雪 \\\"ok\\\"\"\nkeywords = ['#', 'x']\n[dependencies]\n# a='9.0.0'\na='1.2.3'# a='7.0.0'\n";
+    let plan = edit_dependency(text, "a", "1.2.4").unwrap();
+    assert_eq!(render(&plan), "[seed]\nname=\"snow # 雪 \\\"ok\\\"\"\nkeywords = ['#', 'x']\n[dependencies]\n# a='9.0.0'\na='1.2.4'# a='7.0.0'\n");
+}
+
+#[test]
+fn shorter_replacement_and_no_final_newline() {
+    let text = "[dependencies]\nmy-lib_1 = \"1.2.3-alpha.1+git.023\"";
+    let plan = edit_dependency(text, "my-lib_1", "1.2.3").unwrap();
+    assert_eq!(render(&plan), "[dependencies]\nmy-lib_1 = \"1.2.3\"");
+}
+
+#[test]
+fn identical_version_is_byte_identical() {
+    let text = "[dependencies]\nx = { path = '../x' }\na='0.0.0'\r\n";
+    let plan = edit_dependency(text, "a", "0.0.0").unwrap();
+    assert_eq!(render(&plan), text);
+}
+
+#[test]
+fn duplicate_key_rejected_even_after_a_good_match() {
+    rejected(
+        "[dependencies]\na='1.0.0'\n a = \"1.0.0\"",
+        "a",
+        "2.0.0",
+        EditError::Duplicate,
+    );
+}
+
+#[test]
+fn repeated_section_is_ambiguous() {
+    rejected(
+        "[dependencies]\na='1.0.0'\n[other]\n[ dependencies ]",
+        "a",
+        "2.0.0",
+        EditError::Duplicate,
+    );
+}
+
+#[test]
+fn missing_including_comment_only_and_empty_manifest() {
+    rejected("", "a", "1.0.0", EditError::Missing);
+    rejected(
+        "# [dependencies]\n[seed]\na='9.0.0'",
+        "a",
+        "1.0.0",
+        EditError::Missing,
+    );
+    rejected(
+        "[dependencies]\n# a='9.0.0'",
+        "a",
+        "1.0.0",
+        EditError::Missing,
+    );
+}
+
+#[test]
+fn reject_invalid_names() {
+    let text = "[dependencies]\na='1.2.3'";
+    for name in ["", "a.b", "a b", "a\n", "λ", "'a'"] {
+        rejected(text, name, "1.2.4", EditError::InvalidName);
+    }
+}
+
+#[test]
+fn versions_cannot_inject_toml() {
+    let text = "[dependencies]\na='1.2.3'";
+    for v in [
+        "",
+        "1.0.0'\nb='2.0.0",
+        "1.0.0\"",
+        "1.0.0 #",
+        "1.0.0\\",
+        "1.0.0\n",
+    ] {
+        rejected(text, "a", v, EditError::InvalidVersion);
+    }
+}
+
+#[test]
+fn reject_malformed_semver() {
+    let text = "[dependencies]\na='1.2.3'";
+    for v in [
+        "1",
+        "1.0",
+        "v1.2.3",
+        "01.0.0",
+        "1.00.0",
+        "1.0.00",
+        "1.2.3.4",
+        "1.2.3-01",
+        "1.2.3-",
+        "1.2.3-a..b",
+        "1.2.3+",
+        "1.2.3+a+b",
+        "1.2.3+雪",
+    ] {
+        rejected(text, "a", v, EditError::InvalidVersion);
+    }
+}
+
+#[test]
+fn reject_unsupported_value_forms() {
+    for text in [
+        "[dependencies]\na=1",
+        "[dependencies]\na='^1.0'",
+        "[dependencies]\na={version='1.0.0'}",
+        "[dependencies]\na='1.0.0' extra",
+        "[dependencies]\na='1.0.0",
+    ] {
+        rejected(text, "a", "1.0.0", EditError::Unsupported);
+    }
+}
+
+#[test]
+fn reject_hidden_sections_and_non_bare_keys() {
+    for text in [
+        "[seed]\ntext='''\n[dependencies]\na='1.0.0'\n'''",
+        "v = [\n[dependencies]\na='1.0.0'",
+        "[dependencies]\n'a'='1.0.0'",
+        "dependencies.a='1.0.0'",
+        "[dependencies.a]\nversion='1.0.0'",
+    ] {
+        rejected(text, "a", "1.2.3", EditError::Unsupported);
+    }
+}
+
+#[test]
+fn invalid_trailing_content_refuses_the_whole_edit() {
+    for text in [
+        "[dependencies]\na='1.0.0'\n[broken",
+        "[dependencies]\na='1.0.0'\r",
+        "[dependencies]\na='1.0.0' # bad\rkey",
+        "[dependencies]\na='1.0.0'\nnot an entry",
+    ] {
+        rejected(text, "a", "1.2.3", EditError::Unsupported);
+    }
+}
