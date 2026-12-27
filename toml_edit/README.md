@@ -38,11 +38,13 @@ fn main() {
 }
 ```
 
-`Edit` borrows the original text and the replacement. `render` returns an owned `String`. The library performs no file or registry operations. If you save the result, run `maraca lock` to refresh the lockfile and review both changes.
+`Edit` borrows the original text and the replacement. `render` returns an owned `String`. The library performs no file or registry operations.
+
+**Version resolution stays with Maraca.** The editor changes the version text in `maraca.toml`. A bare version such as `"0.1.1"` can already resolve to a compatible release such as `0.1.2`. After saving the manifest, run `maraca lock` and review the resolved versions. If the existing resolution still applies, the lockfile can stay byte-identical.
 
 ## Supported input
 
-Start with a valid TOML manifest using simple bare table headers and bare keys. Use one assignment per line, LF or CRLF, and one `[dependencies]` section. Only the requested dependency must use a single- or double-quoted exact version. Both versions need a numeric `major.minor.patch` core. Optional prerelease and build identifiers are supported, as in `1.0.0-rc.2+build.007`. Numeric core and numeric prerelease components cannot have leading zeroes.
+Start with a valid TOML manifest using simple bare table headers and bare keys. Use one assignment per line, LF or CRLF, and one `[dependencies]` section. Only the requested dependency must use a single- or double-quoted version literal. Both versions need a numeric `major.minor.patch` core. Optional prerelease and build identifiers are supported, as in `1.0.0-rc.2+build.007`. Numeric core and numeric prerelease components cannot have leading zeroes.
 
 For untrusted files, validate the full document separately. This scanner handles a limited subset of TOML. It leaves unrelated single-line values opaque and does not validate all TOML grammar or resolve versions. Quoted keys, dotted keys or tables, arrays of tables, multiline constructs and triple-quote sequences in values are outside the supported subset. A target specified as an inline table, range, wildcard, path or escaped string is refused.
 

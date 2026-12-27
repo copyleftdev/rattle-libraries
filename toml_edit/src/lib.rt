@@ -31,7 +31,7 @@ mod scan;
 
 use scan::locate;
 
-/// Locate exactly one bare key in [dependencies] and preview a new exact version.
+/// Locate exactly one bare key in [dependencies] and preview a new version literal.
 /// For a valid manifest in the supported subset, only its quoted contents change.
 #[total]
 pub fn edit_dependency<'a, 'n>(
