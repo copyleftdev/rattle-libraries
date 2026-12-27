@@ -1,14 +1,24 @@
-# scopeguard
+# scopeguard for Rattle
 
-**Defer cleanup until scope exit in Rattle.** Register a rollback once. Let an early return or a failed `?` trigger it. Cancel it when the operation succeeds.
+[![scopeguard version and proof tier](https://maraca.dev/badge/scopeguard.svg)](https://maraca.dev/#/seeds/scopeguard)
+[![scopeguard quality](https://maraca.dev/badge/scopeguard.svg?metric=score)](https://maraca.dev/api/v1/seeds/scopeguard/score)
+[![Verify](https://github.com/copyleftdev/rattle-libraries/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/copyleftdev/rattle-libraries/actions/workflows/verify.yml)
 
-This library has no external dependencies. It uses a single optional closure, with no heap allocation by the guard itself. The API is inspired by Rust’s [scopeguard](https://docs.rs/scopeguard/) and implemented independently for Rattle.
+Defer cleanup until a Rattle scope ends. An early return or a failed `?` runs the callback. Cancel the guard after a successful operation to skip the rollback.
 
-## Try it
+The guard stores a single optional closure and allocates no heap memory of its own. This dependency-free Rattle library is inspired by Rust’s [scopeguard](https://docs.rs/scopeguard/).
 
-Add the library to a Maraca application with `maraca add scopeguard@0.1.1`. To develop against a checkout next to your application, use `maraca add scopeguard --path ../scopeguard`.
+[Source](https://github.com/copyleftdev/rattle-libraries/blob/v0.1.2/scopeguard/src/lib.rt) · [Tests](https://github.com/copyleftdev/rattle-libraries/blob/v0.1.2/scopeguard/src/tests.rt) · [Benchmarks](https://github.com/copyleftdev/rattle-libraries/blob/v0.1.2/scopeguard/benches/bench.rt) · [Changelog](https://github.com/copyleftdev/rattle-libraries/blob/v0.1.2/CHANGELOG.md)
 
-Save this example as `src/main.rt` and run `maraca run`. The assertions check that failed validation triggers rollback and successful validation cancels it.
+## Install
+
+```sh
+maraca add scopeguard@0.1.2
+```
+
+## Example
+
+Save this as `src/main.rt` in a Maraca application and run `maraca run`. A successful run exits silently.
 
 ```rust
 use scopeguard::{cancel, on_exit};
@@ -55,7 +65,7 @@ cargo rattle prove --offline --no-cache
 
 The five public contracts cover the pending callback, the result of each operation and the state it leaves behind. If an armed guard drops normally, its trait contract establishes the callback’s declared postcondition. The caller decides what that postcondition promises about external effects. Cancellation can still run destructors for captured values.
 
-Maraca runs the 12 checks in [src/tests.rt](src/tests.rt). They exercise ordinary exit, early returns, both outcomes of `?`, cancellation, ownership transfer, immediate execution and repeated disarming. They also check that cancelling after `run_now` leaves the action count at one and that cancellation releases captured resources. To check a final executable with Cargo Rattle, run `cargo rattle prove` in the consuming application as well.
+Maraca runs the 12 checks in [src/tests.rt](https://github.com/copyleftdev/rattle-libraries/blob/v0.1.2/scopeguard/src/tests.rt). They exercise ordinary exit, early returns, both outcomes of `?`, cancellation, ownership transfer, immediate execution and repeated disarming. They also check that cancelling after `run_now` leaves the action count at one and that cancellation releases captured resources. To check a final executable with Cargo Rattle, run `cargo rattle prove` in the consuming application as well.
 
 Tested on x86-64 Linux with Maraca 0.1.14 and its Rattle 0.1.0 toolchain, and with Rattle Foundation Preview 3. Both toolchains are experimental.
 
@@ -63,8 +73,8 @@ Tested on x86-64 Linux with Maraca 0.1.14 and its Rattle 0.1.0 toolchain, and wi
 
 Run `maraca bench --json` from a source checkout containing `benches/bench.rt`. Each workload starts with a fresh guard. The first drops it normally, the second cancels it, and the third calls `run_now` twice to check that the callback runs only once.
 
-Each workload warms up for 20,000 operations, then runs nine batches of 200,000 operations. The harness reports the median batch time divided by the batch size. The published measurements take the median of five such runs. The timings include the loop, optimization barriers and result checks. Compare results on the same hardware and toolchain.
+Each workload warms up for 20,000 operations, then runs nine batches of 200,000 operations. The harness reports the median batch time divided by the batch size. For the registry measurements, take the median of five such runs. The timings include the loop, optimization barriers and result checks. Compare results on the same hardware and toolchain.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/copyleftdev/rattle-libraries/blob/v0.1.2/scopeguard/LICENSE).

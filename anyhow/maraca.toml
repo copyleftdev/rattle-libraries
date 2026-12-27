@@ -1,10 +1,11 @@
 [seed]
 name = "anyhow"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2026"
 kind = "lib"
 description = "Typed error context for Rattle. Add messages to Result and Option, keep the original cause through ?, and display the error chain. No dependencies."
 license = "MIT"
+repository = "https://github.com/copyleftdev/rattle-libraries"
 keywords = ["error", "context", "result", "diagnostics", "option"]
 
 [toolchain]

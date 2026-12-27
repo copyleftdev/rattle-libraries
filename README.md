@@ -1,22 +1,26 @@
 # Rattle libraries
 
-Two independent MIT-licensed Rattle libraries. Neither has external dependencies.
+[![Verify](https://github.com/copyleftdev/rattle-libraries/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/copyleftdev/rattle-libraries/actions/workflows/verify.yml)
+[![Latest release](https://img.shields.io/github/v/release/copyleftdev/rattle-libraries?label=release)](https://github.com/copyleftdev/rattle-libraries/releases/latest)
+[![MIT license](https://img.shields.io/badge/license-MIT-2563eb.svg)](LICENSE)
 
-| Library | Use it to | Maraca |
-| --- | --- | --- |
-| [scopeguard](scopeguard/README.md) | Defer cleanup across early returns, run it immediately or cancel it. | [Quality score](https://maraca.dev/api/v1/seeds/scopeguard/score) |
-| [anyhow](anyhow/README.md) | Propagate errors with context and keep the original cause. | [Quality score](https://maraca.dev/api/v1/seeds/anyhow/score) |
+**Clean up on early returns and explain why an operation failed.** Use either library on its own or combine them with Rattle’s `?` operator. Both are dependency-free.
 
-## Use them together
+| Library | Purpose | Maraca release | Quality |
+| --- | --- | --- | --- |
+| [scopeguard](scopeguard) | Run a cleanup callback on scope exit or cancel it after a successful operation. | [![scopeguard version and proof tier](https://maraca.dev/badge/scopeguard.svg)](https://maraca.dev/#/seeds/scopeguard) | [![scopeguard quality](https://maraca.dev/badge/scopeguard.svg?metric=score)](https://maraca.dev/api/v1/seeds/scopeguard/score) |
+| [anyhow](anyhow) | Attach context to an error and keep its typed cause available to the caller. | [![anyhow version and proof tier](https://maraca.dev/badge/anyhow.svg)](https://maraca.dev/#/seeds/anyhow) | [![anyhow quality](https://maraca.dev/badge/anyhow.svg?metric=score)](https://maraca.dev/api/v1/seeds/anyhow/score) |
 
-Run these commands in a Maraca application.
+## Try a rollback
+
+In a [Maraca](https://maraca.dev/#/docs) application, install the two libraries.
 
 ```sh
-maraca add scopeguard@0.1.1
-maraca add anyhow@0.1.1
+maraca add scopeguard@0.1.2
+maraca add anyhow@0.1.2
 ```
 
-Save this program as `src/main.rt` and run `maraca run`. The first call rejects port zero and rolls back once. The second succeeds and cancels its rollback.
+Save the example as `src/main.rt` and run `maraca run`. Port zero returns an error through `?`, which drops the guard and rolls back once. Port 443 succeeds and cancels the guard. The program exits silently when all assertions pass.
 
 ```rust
 use anyhow::{ensure, wrap};
@@ -39,24 +43,15 @@ fn main() {
 }
 ```
 
-## Check the source
+## What the proofs cover
 
-Both libraries were checked on Linux x86-64 using Maraca 0.1.14 with its Rattle 0.1.0 compiler and Cargo Rattle Preview 3. From the project root, run the following checks.
+- [scopeguard](scopeguard/src/lib.rt) specifies how each operation changes the pending callback. Normal destruction of an armed guard establishes the callback’s declared postcondition. A process abort can prevent cleanup.
+- [anyhow](anyhow/src/lib.rt) specifies how each transformation preserves the cause and changes the list of messages. Tests check the text a user sees. The lazy message builder supplies its own termination and panic guarantees.
 
-```sh
-set -eu
-for package in scopeguard anyhow; do
-  (
-    cd "$package"
-    cargo rattle fmt --check
-    maraca fmt --check
-    maraca verify --frozen
-    maraca audit --level full_spec --mutate --locked
-    cargo rattle prove --offline --no-cache
-  )
-done
-```
+The badges show the registry’s latest assessment. Read the contracts for the guarantees on a particular revision. These are independent projects for the Rattle research preview.
 
-The proofs cover the declared contracts. Tests exercise the behavior of callbacks, formatting and error propagation. The benchmark harnesses use optimization barriers and check their results. Run `maraca bench --json` inside either library directory to measure it locally.
+## Development
 
-See the [scopeguard license](scopeguard/LICENSE) and the [anyhow license](anyhow/LICENSE).
+Run `python3 scripts/check_examples.py` to exercise the three README examples against this checkout. The [contributor guide](CONTRIBUTING.md) covers toolchains, tests, proofs and benchmarks.
+
+Both libraries share [release tags](https://github.com/copyleftdev/rattle-libraries/tags). See the [changelog](CHANGELOG.md) for changes by version and the [MIT license](LICENSE) for reuse terms.

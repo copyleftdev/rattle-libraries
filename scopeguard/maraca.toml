@@ -1,10 +1,11 @@
 [seed]
 name = "scopeguard"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2026"
 kind = "lib"
 description = "Defer cleanup until scope exit in Rattle. Handle early returns and ? errors, run cleanup now, cancel it, or transfer the callback. No dependencies."
 license = "MIT"
+repository = "https://github.com/copyleftdev/rattle-libraries"
 keywords = ["defer", "cleanup", "raii", "scope-exit", "drop"]
 
 [toolchain]
